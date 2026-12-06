@@ -27,6 +27,10 @@ import com.example.recycle.feature.droppoint.DropPointViewModel
 import com.example.recycle.core.data.remote.SupabaseProvider
 import com.example.recycle.ui.components.ScreenWithStatusBar
 import com.example.recycle.feature.education.EducationViewModel
+import com.example.recycle.feature.pickup.PickupDetailScreen
+import com.example.recycle.feature.pickup.PickupFormScreen
+import com.example.recycle.feature.pickup.PickupSuccessScreen
+import com.example.recycle.feature.profile.EditProfileScreen
 
 
 // Pemilik: Bersama
@@ -93,8 +97,10 @@ fun AppNavGraph(
             }
         }
 
-        composable(route = Routes.main) {
+        composable(route = Routes.main) { mainEntry ->
             val session = sessionState
+            // Permintaan pindah tab dari layar lain (mis. "Ke Beranda" di layar sukses pengajuan).
+            val tabRequest by mainEntry.savedStateHandle.getStateFlow<Int?>(KEY_SELECT_TAB, null).collectAsState()
             LaunchedEffect(session) {
                 if (session is SessionState.LoggedOut) {
                     navController.navigate(Routes.login) {
@@ -111,6 +117,11 @@ fun AppNavGraph(
                             dropPoint.id?.let { navController.navigate(Routes.dropPointDetail(it)) }
                         },
                         onAddDropPoint = { navController.navigate(Routes.dropPointForm) },
+                        onAddPickup = { navController.navigate(Routes.pickupForm()) },
+                        onEditProfile = { navController.navigate(Routes.profileEdit) },
+                        onPickupClick = { id -> navController.navigate(Routes.pickupDetail(id)) },
+                        selectTabRequest = tabRequest,
+                        onTabRequestHandled = { mainEntry.savedStateHandle[KEY_SELECT_TAB] = null },
                         dropPointViewModel = dropPointViewModel,
                         educationViewModel = educationViewModel,
                         onOpenCatalog = { navController.navigate(Routes.catalog) },
@@ -193,9 +204,10 @@ fun AppNavGraph(
                     onDropPointClick = { dropPoint ->
                         dropPoint.id?.let { navController.navigate(Routes.dropPointDetail(it)) }
                     },
-                    // Isi saat rute form jemput (Anggota 1) sudah ada, mis.:
-                    // onRequestPickup = { navController.navigate(Routes.pickupForm) }
-                    onRequestPickup = null
+                    // Anggota 1: ajukan jemput dengan jenis sampah ini terpilih.
+                    onRequestPickup = { category ->
+                        navController.navigate(Routes.pickupForm(category.id))
+                    }
                 )
             }
         }
@@ -219,8 +231,93 @@ fun AppNavGraph(
                 )
             }
         }
+
+        // Bersama — Edit Profil.
+        composable(route = Routes.profileEdit) {
+            RedirectWhenLoggedOut(sessionState, navController)
+            ScreenWithStatusBar {
+                EditProfileScreen(
+                    onBack = { navController.popBackStack() },
+                    onSaved = { navController.popBackStack() }
+                )
+            }
+        }
+
+        // Anggota 1 — Pengajuan Jemput Limbah (form, sukses, detail).
+        composable(
+            route = Routes.pickupForm,
+            arguments = listOf(
+                navArgument("categoryId") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                }
+            )
+        ) { backStackEntry ->
+            RedirectWhenLoggedOut(sessionState, navController)
+            ScreenWithStatusBar {
+                PickupFormScreen(
+                    presetCategoryId = backStackEntry.arguments?.getString("categoryId"),
+                    onClose = { navController.popBackStack() },
+                    onSubmitted = { id ->
+                        navController.navigate(Routes.pickupSuccess(id)) {
+                            popUpTo(Routes.pickupForm) { inclusive = true }
+                        }
+                    }
+                )
+            }
+        }
+
+        composable(
+            route = Routes.pickupSuccess,
+            arguments = listOf(navArgument("id") { type = NavType.StringType })
+        ) { backStackEntry ->
+            RedirectWhenLoggedOut(sessionState, navController)
+            val pickupId = backStackEntry.arguments?.getString("id").orEmpty()
+            ScreenWithStatusBar {
+                PickupSuccessScreen(
+                    pickupId = pickupId,
+                    onSeeHistory = { navController.popBackStack() },
+                    onSeeDetail = {
+                        navController.navigate(Routes.pickupDetail(pickupId)) {
+                            popUpTo(Routes.pickupSuccess) { inclusive = true }
+                        }
+                    },
+                    onGoHome = {
+                        runCatching { navController.getBackStackEntry(Routes.main).savedStateHandle[KEY_SELECT_TAB] = 0 }
+                        navController.popBackStack()
+                    }
+                )
+            }
+        }
+
+        composable(
+            route = Routes.pickupDetail,
+            arguments = listOf(navArgument("id") { type = NavType.StringType })
+        ) { backStackEntry ->
+            RedirectWhenLoggedOut(sessionState, navController)
+            ScreenWithStatusBar {
+                PickupDetailScreen(
+                    pickupId = backStackEntry.arguments?.getString("id").orEmpty(),
+                    isPengelola = isPengelola,
+                    onBack = { navController.popBackStack() },
+                    onCancelled = {
+                        runCatching { navController.getBackStackEntry(Routes.main).savedStateHandle[KEY_SELECT_TAB] = 1 }
+                        navController.popBackStack(Routes.main, inclusive = false)
+                    },
+                    onRequestAgain = { categoryId ->
+                        navController.navigate(Routes.pickupForm(categoryId)) {
+                            popUpTo(Routes.pickupDetail) { inclusive = true }
+                        }
+                    }
+                )
+            }
+        }
     }
 }
+
+/** Kunci savedStateHandle untuk meminta MainScreen pindah tab. */
+private const val KEY_SELECT_TAB = "select_tab"
 
 /** Jika pengguna logout, kembali ke Login dan kosongkan back stack. */
 @Composable

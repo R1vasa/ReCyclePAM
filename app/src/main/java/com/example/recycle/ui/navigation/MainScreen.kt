@@ -48,6 +48,10 @@ import com.example.recycle.feature.catalog.CatalogViewModel
 import com.example.recycle.feature.catalog.components.formatRupiah
 import com.example.recycle.feature.home.CatalogItemSummary
 import com.example.recycle.feature.home.HomeScreen
+import com.example.recycle.feature.pickup.PickupListScreen
+import com.example.recycle.feature.profile.ProfileScreen
+import com.example.recycle.feature.profile.ProfileViewModel
+import com.example.recycle.feature.profile.initialsOf
 import com.example.recycle.ui.theme.Dimens
 import com.example.recycle.ui.theme.Primary800
 import com.example.recycle.ui.theme.ReCycleTheme
@@ -60,12 +64,19 @@ fun MainScreen(
     onLogout: () -> Unit,
     onDropPointClick: (DropPoint) -> Unit = {},
     onAddDropPoint: () -> Unit = {},
+    onAddPickup: () -> Unit = {},
+    onPickupClick: (String) -> Unit = {},
+    selectTabRequest: Int? = null,
+    onTabRequestHandled: () -> Unit = {},
     dropPointViewModel: DropPointViewModel,
     educationViewModel: EducationViewModel = viewModel(),
     // Anggota 3 — Katalog Harga
     onOpenCatalog: () -> Unit = {},
     onCatalogItemClick: (String) -> Unit = {},
-    catalogViewModel: CatalogViewModel = viewModel(key = "catalog_home", factory = CatalogViewModel.Factory)
+    catalogViewModel: CatalogViewModel = viewModel(key = "catalog_home", factory = CatalogViewModel.Factory),
+    // Bersama — Profil
+    onEditProfile: () -> Unit = {},
+    profileViewModel: ProfileViewModel = viewModel(key = "profile_main")
 ) {
     val hasInternetConnection = rememberHasInternetConnection()
 
@@ -85,6 +96,11 @@ fun MainScreen(
         )
     }
 
+    // Profil: nama lengkap untuk sapaan Beranda + data tab Profil (dimuat ulang saat kembali dari Edit Profil).
+    LaunchedEffect(Unit) { profileViewModel.loadProfile() }
+    val profileState by profileViewModel.state.collectAsState()
+    val profileName = profileState.data?.name?.takeIf { it.isNotBlank() }
+
     // Sinkronisasi data tips saat MainScreen dimuat (setelah user login)
     LaunchedEffect(hasInternetConnection) {
         if (hasInternetConnection) {
@@ -98,13 +114,20 @@ fun MainScreen(
         onLogout = onLogout,
         onDropPointClick = onDropPointClick,
         onAddDropPoint = onAddDropPoint,
+        onAddPickup = onAddPickup,
+        onPickupClick = onPickupClick,
+        selectTabRequest = selectTabRequest,
+        onTabRequestHandled = onTabRequestHandled,
         dropPointViewModel = dropPointViewModel,
         isOffline = !hasInternetConnection,
         onRetry = educationViewModel::loadTips,
         educationViewModel = educationViewModel,
         catalogItems = catalogItems,
         onOpenCatalog = onOpenCatalog,
-        onCatalogItemClick = onCatalogItemClick
+        onCatalogItemClick = onCatalogItemClick,
+        profileName = profileName,
+        profileViewModel = profileViewModel,
+        onEditProfile = onEditProfile
     )
 }
 
@@ -115,18 +138,35 @@ private fun MainScreenContent(
     onLogout: () -> Unit,
     onDropPointClick: (DropPoint) -> Unit = {},
     onAddDropPoint: () -> Unit = {},
+    onAddPickup: () -> Unit = {},
+    onPickupClick: (String) -> Unit = {},
+    selectTabRequest: Int? = null,
+    onTabRequestHandled: () -> Unit = {},
     dropPointViewModel: DropPointViewModel? = null,
     isOffline: Boolean = false,
     onRetry: () -> Unit = {},
     educationViewModel: EducationViewModel = viewModel(),
     catalogItems: List<CatalogItemSummary> = previewCatalog,
     onOpenCatalog: () -> Unit = {},
-    onCatalogItemClick: (String) -> Unit = {}
+    onCatalogItemClick: (String) -> Unit = {},
+    profileName: String? = null,
+    profileViewModel: ProfileViewModel? = null,
+    onEditProfile: () -> Unit = {}
 ) {
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var isViewingEducation by rememberSaveable { mutableStateOf(false) }
     var educationInitialArticleId by rememberSaveable { mutableStateOf<String?>(null) }
     var showBottomBar by rememberSaveable { mutableStateOf(true) }
+
+    // Permintaan pindah tab dari luar (mis. tombol "Ke Beranda" setelah kirim pengajuan).
+    LaunchedEffect(selectTabRequest) {
+        if (selectTabRequest != null) {
+            selectedTab = selectTabRequest
+            isViewingEducation = false
+            showBottomBar = true
+            onTabRequestHandled()
+        }
+    }
 
     LaunchedEffect(isViewingEducation) {
         if (isViewingEducation) {
@@ -134,9 +174,11 @@ private fun MainScreenContent(
         }
     }
 
-    // Hitung sapaan berdasarkan nama email bila nama lengkap belum ada
-    val displayName = session.email?.substringBefore("@")?.replaceFirstChar { it.uppercase() } ?: "Rina"
-    val userInitials = if (displayName.length >= 2) displayName.take(2).uppercase() else "RW"
+    // Sapaan memakai nama lengkap dari profil; bila belum ada, pakai nama dari email.
+    val displayName = profileName
+        ?: session.email?.substringBefore("@")?.replaceFirstChar { it.uppercase() }
+        ?: "Rina"
+    val userInitials = initialsOf(displayName)
 
     Scaffold(
         bottomBar = {
@@ -171,8 +213,8 @@ private fun MainScreenContent(
                             isViewingEducation = false
                             showBottomBar = true
                         },
-                        icon = { Icon(Icons.Outlined.Recycling, contentDescription = "Setor Sampah") },
-                        label = { Text("Setor Sampah") },
+                        icon = { Icon(Icons.Outlined.Recycling, contentDescription = if (session.isPengelola) "Pengajuan" else "Setor Sampah") },
+                        label = { Text(if (session.isPengelola) "Pengajuan" else "Setor Sampah") },
                         colors = navColors
                     )
 
@@ -231,7 +273,7 @@ private fun MainScreenContent(
                         onRetry = onRetry,
                         onNotificationClick = { /* Notifikasi */ },
                         onAjukanJemputClick = {
-                            selectedTab = 1
+                            onAddPickup()
                         },
                         onPricesClick = onOpenCatalog,
                         onLocationClick = { selectedTab = 2 },
@@ -257,35 +299,12 @@ private fun MainScreenContent(
                     )
                 }
 
-                1 -> {
-                    // Placeholder Setor Sampah / Riwayat Pengajuan (Fitur Anggota 1)
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(innerPadding)
-                            .padding(Dimens.Space5),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Recycling,
-                            contentDescription = null,
-                            tint = Primary800,
-                            modifier = Modifier.padding(bottom = 16.dp)
-                        )
-                        Text(
-                            text = "Setor Sampah & Riwayat",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = TextPrimary
-                        )
-                        Text(
-                            text = "Halaman pengajuan jemput sampah dan riwayat milik Anda.",
-                            color = TextSecondary,
-                            modifier = Modifier.padding(top = 8.dp)
-                        )
-                    }
-                }
+                1 -> PickupListScreen(
+                    isPengelola = session.isPengelola,
+                    onAddClick = onAddPickup,
+                    onItemClick = onPickupClick,
+                    modifier = Modifier.padding(innerPadding)
+                )
 
                 2 -> dropPointViewModel?.let { sharedDropPointViewModel ->
                     DropPointListScreen(
@@ -297,34 +316,17 @@ private fun MainScreenContent(
                     )
                 }
 
-                3 -> {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(innerPadding)
-                            .padding(Dimens.Space5),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Text(
-                            text = "Profil Akun",
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = TextPrimary
-                        )
-                        Row(modifier = Modifier.padding(top = 8.dp)) {
-                            Text(session.email ?: "-", color = TextSecondary)
-                        }
-                        Text("Peran: ${session.role}", color = TextSecondary)
-                        OutlinedButton(
-                            onClick = onLogout,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = Dimens.Space6)
-                        ) {
-                            Text("Logout")
-                        }
-                    }
+                3 -> profileViewModel?.let { vm ->
+                    ProfileScreen(
+                        viewModel = vm,
+                        isPengelola = session.isPengelola,
+                        onEditProfile = onEditProfile,
+                        onOpenHistory = { selectedTab = 1 },
+                        onOpenCatalog = onOpenCatalog,
+                        onOpenEducation = { isViewingEducation = true },
+                        onLogout = onLogout,
+                        modifier = Modifier.padding(innerPadding)
+                    )
                 }
             }
         }

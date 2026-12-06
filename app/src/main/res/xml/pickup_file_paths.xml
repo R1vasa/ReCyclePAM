@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Pemilik: Anggota 1. Lokasi sementara foto kamera untuk form Ajukan Jemput. -->
+<paths>
+    <cache-path name="pickup_photos" path="pickup_photos/" />
+</paths>
