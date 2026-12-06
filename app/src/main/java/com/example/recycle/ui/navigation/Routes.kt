@@ -25,4 +25,14 @@ object Routes{
 
     fun articleDetail(articleId: String) = "article_detail/$articleId"
     fun articleEdit(articleId: String) = "article_form?articleId=$articleId"
+
+    // Anggota 3 — Katalog Harga Limbah.
+    val catalog = "catalog"
+    val catalogDetail = "catalog/detail/{id}"
+    /** Satu rute untuk tambah (tanpa id) dan edit (dengan id). */
+    val catalogForm = "catalog/form?id={id}"
+    val catalogAdd = "catalog/form"
+
+    fun catalogDetail(id: String) = "catalog/detail/$id"
+    fun catalogEdit(id: String) = "catalog/form?id=$id"
 }

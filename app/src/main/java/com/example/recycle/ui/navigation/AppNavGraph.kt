@@ -17,6 +17,9 @@ import com.example.recycle.feature.auth.LoginScreen
 import com.example.recycle.feature.auth.RegisterScreen
 import com.example.recycle.feature.auth.SessionState
 import com.example.recycle.feature.auth.SplashScreen
+import com.example.recycle.feature.catalog.CatalogDetailScreen
+import com.example.recycle.feature.catalog.CatalogFormScreen
+import com.example.recycle.feature.catalog.CatalogListScreen
 import com.example.recycle.feature.droppoint.DropPointDetailScreen
 import com.example.recycle.feature.droppoint.DropPointFormScreen
 import com.example.recycle.feature.droppoint.DropPointRepository
@@ -109,7 +112,11 @@ fun AppNavGraph(
                         },
                         onAddDropPoint = { navController.navigate(Routes.dropPointForm) },
                         dropPointViewModel = dropPointViewModel,
-                        educationViewModel = educationViewModel
+                        educationViewModel = educationViewModel,
+                        onOpenCatalog = { navController.navigate(Routes.catalog) },
+                        onCatalogItemClick = { id ->
+                            if (id.isNotBlank()) navController.navigate(Routes.catalogDetail(id))
+                        }
                     )
                 }
             }
@@ -150,6 +157,63 @@ fun AppNavGraph(
                 DropPointFormScreen(
                     dropPointId = editId,
                     viewModel = dropPointViewModel,
+                    onNavigateBack = { navController.popBackStack() },
+                    onSaveSuccess = { navController.popBackStack() }
+                )
+            }
+        }
+
+        // ---------- Anggota 3: Katalog Harga Limbah ----------
+        composable(route = Routes.catalog) {
+            RedirectWhenLoggedOut(sessionState, navController)
+            ScreenWithStatusBar {
+                CatalogListScreen(
+                    isPengelola = isPengelola,
+                    onNavigateBack = { navController.popBackStack() },
+                    onCategoryClick = { category ->
+                        category.id?.let { navController.navigate(Routes.catalogDetail(it)) }
+                    },
+                    onAddClick = { navController.navigate(Routes.catalogAdd) }
+                )
+            }
+        }
+
+        composable(
+            route = Routes.catalogDetail,
+            arguments = listOf(navArgument("id") { type = NavType.StringType })
+        ) { backStackEntry ->
+            RedirectWhenLoggedOut(sessionState, navController)
+            val categoryId = backStackEntry.arguments?.getString("id").orEmpty()
+            ScreenWithStatusBar {
+                CatalogDetailScreen(
+                    categoryId = categoryId,
+                    isPengelola = isPengelola,
+                    onNavigateBack = { navController.popBackStack() },
+                    onEditClick = { id -> navController.navigate(Routes.catalogEdit(id)) },
+                    onDropPointClick = { dropPoint ->
+                        dropPoint.id?.let { navController.navigate(Routes.dropPointDetail(it)) }
+                    },
+                    // Isi saat rute form jemput (Anggota 1) sudah ada, mis.:
+                    // onRequestPickup = { navController.navigate(Routes.pickupForm) }
+                    onRequestPickup = null
+                )
+            }
+        }
+
+        composable(
+            route = Routes.catalogForm,
+            arguments = listOf(
+                navArgument("id") {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                }
+            )
+        ) { backStackEntry ->
+            RedirectWhenLoggedOut(sessionState, navController)
+            ScreenWithStatusBar {
+                CatalogFormScreen(
+                    categoryId = backStackEntry.arguments?.getString("id"),
                     onNavigateBack = { navController.popBackStack() },
                     onSaveSuccess = { navController.popBackStack() }
                 )

@@ -22,6 +22,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -42,6 +43,9 @@ import com.example.recycle.feature.droppoint.DropPointListScreen
 import com.example.recycle.feature.droppoint.DropPointViewModel
 import com.example.recycle.feature.education.EducationNavGraph
 import com.example.recycle.feature.education.EducationViewModel
+import com.example.recycle.core.util.UiState
+import com.example.recycle.feature.catalog.CatalogViewModel
+import com.example.recycle.feature.catalog.components.formatRupiah
 import com.example.recycle.feature.home.CatalogItemSummary
 import com.example.recycle.feature.home.HomeScreen
 import com.example.recycle.ui.theme.Dimens
@@ -57,9 +61,29 @@ fun MainScreen(
     onDropPointClick: (DropPoint) -> Unit = {},
     onAddDropPoint: () -> Unit = {},
     dropPointViewModel: DropPointViewModel,
-    educationViewModel: EducationViewModel = viewModel()
+    educationViewModel: EducationViewModel = viewModel(),
+    // Anggota 3 — Katalog Harga
+    onOpenCatalog: () -> Unit = {},
+    onCatalogItemClick: (String) -> Unit = {},
+    catalogViewModel: CatalogViewModel = viewModel(key = "catalog_home", factory = CatalogViewModel.Factory)
 ) {
     val hasInternetConnection = rememberHasInternetConnection()
+
+    // Anggota 3: 4 kategori pertama dari waste_categories untuk grid di Beranda.
+    LaunchedEffect(hasInternetConnection) {
+        if (hasInternetConnection) catalogViewModel.loadCategories()
+    }
+    val catalogState by catalogViewModel.categoriesState.collectAsState()
+    val catalogItems = (catalogState as? UiState.Success)?.data.orEmpty().take(4).map { category ->
+        CatalogItemSummary(
+            id = category.id.orEmpty(),
+            name = category.categoryName,
+            category = category.group.label,
+            priceFormatted = formatRupiah(category.pricePerUnit.toLong()),
+            description = category.description.orEmpty(),
+            imageUrl = category.imageUrl?.takeIf { it.isNotBlank() }
+        )
+    }
 
     // Sinkronisasi data tips saat MainScreen dimuat (setelah user login)
     LaunchedEffect(hasInternetConnection) {
@@ -77,7 +101,10 @@ fun MainScreen(
         dropPointViewModel = dropPointViewModel,
         isOffline = !hasInternetConnection,
         onRetry = educationViewModel::loadTips,
-        educationViewModel = educationViewModel
+        educationViewModel = educationViewModel,
+        catalogItems = catalogItems,
+        onOpenCatalog = onOpenCatalog,
+        onCatalogItemClick = onCatalogItemClick
     )
 }
 
@@ -91,7 +118,10 @@ private fun MainScreenContent(
     dropPointViewModel: DropPointViewModel? = null,
     isOffline: Boolean = false,
     onRetry: () -> Unit = {},
-    educationViewModel: EducationViewModel = viewModel()
+    educationViewModel: EducationViewModel = viewModel(),
+    catalogItems: List<CatalogItemSummary> = previewCatalog,
+    onOpenCatalog: () -> Unit = {},
+    onCatalogItemClick: (String) -> Unit = {}
 ) {
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var isViewingEducation by rememberSaveable { mutableStateOf(false) }
@@ -103,13 +133,6 @@ private fun MainScreenContent(
             educationViewModel.loadTips()
         }
     }
-
-    val sampleCatalog = listOf(
-        CatalogItemSummary("1", "Botol PET Bening", "Plastik", "Rp 4.500", "Botol air mineral dan minuman ringan berbahan"),
-        CatalogItemSummary("2", "Gelas Plastik PP", "Plastik", "Rp 3.000", "Gelas air mineral dan wadah minuman berbahan"),
-        CatalogItemSummary("3", "Kardus", "Kertas", "Rp 2.000", "Kardus bekas kemasan dalam kondisi kering. Lipat"),
-        CatalogItemSummary("4", "Koran & HVS", "Kertas", "Rp 2.500", "Koran bekas, kertas HVS, dan buku tulis. Hindari")
-    )
 
     // Hitung sapaan berdasarkan nama email bila nama lengkap belum ada
     val displayName = session.email?.substringBefore("@")?.replaceFirstChar { it.uppercase() } ?: "Rina"
@@ -203,14 +226,14 @@ private fun MainScreenContent(
                         userGreeting = "Selamat siang,",
                         userInitials = userInitials,
                         educationTips = educationTips,
-                        catalogItems = sampleCatalog,
+                        catalogItems = catalogItems,
                         isOffline = isOffline,
                         onRetry = onRetry,
                         onNotificationClick = { /* Notifikasi */ },
                         onAjukanJemputClick = {
                             selectedTab = 1
                         },
-                        onPricesClick = { /* Scroll ke katalog atau buka katalog */ },
+                        onPricesClick = onOpenCatalog,
                         onLocationClick = { selectedTab = 2 },
                         onEducationClick = {
                             educationInitialArticleId = null
@@ -228,8 +251,8 @@ private fun MainScreenContent(
                             educationInitialArticleId = tip.id
                             isViewingEducation = true
                         },
-                        onSeeAllCatalogClick = { /* Hubungkan ke katalog tim A3 */ },
-                        onCatalogItemClick = { /* Hubungkan ke detail katalog tim A3 */ },
+                        onSeeAllCatalogClick = onOpenCatalog,
+                        onCatalogItemClick = { item -> onCatalogItemClick(item.id) },
                         modifier = Modifier.padding(innerPadding)
                     )
                 }
@@ -307,6 +330,14 @@ private fun MainScreenContent(
         }
     }
 }
+
+/** Data contoh katalog, hanya untuk Preview. Data asli datang dari CatalogViewModel. */
+private val previewCatalog = listOf(
+    CatalogItemSummary("1", "Botol PET Bening", "Plastik", "Rp 4.500", "Botol air mineral dan minuman ringan berbahan"),
+    CatalogItemSummary("2", "Gelas Plastik PP", "Plastik", "Rp 3.000", "Gelas air mineral dan wadah minuman berbahan"),
+    CatalogItemSummary("3", "Kardus", "Kertas", "Rp 2.000", "Kardus bekas kemasan dalam kondisi kering. Lipat"),
+    CatalogItemSummary("4", "Koran & HVS", "Kertas", "Rp 2.500", "Koran bekas, kertas HVS, dan buku tulis. Hindari")
+)
 
 @Preview(showBackground = true, showSystemUi = true)
 @Composable
