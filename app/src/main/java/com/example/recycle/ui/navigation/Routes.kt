@@ -16,6 +16,20 @@ object Routes{
     fun dropPointDetail(id: String) = "drop_points/detail/$id"
     fun dropPointEdit(id: String) = "drop_points/form?id=$id"
 
+    // Bersama — Profil.
+    val profileEdit = "profile/edit"
+
+    // Anggota 1 — Pengajuan Jemput Limbah.
+    val pickupForm = "pickup/form?categoryId={categoryId}"
+    val pickupDetail = "pickup/detail/{id}"
+    val pickupSuccess = "pickup/success/{id}"
+
+    /** categoryId opsional: isi untuk "Ajukan Lagi" dengan jenis sampah yang sama. */
+    fun pickupForm(categoryId: String? = null) =
+        if (categoryId == null) "pickup/form" else "pickup/form?categoryId=$categoryId"
+    fun pickupDetail(id: String) = "pickup/detail/$id"
+    fun pickupSuccess(id: String) = "pickup/success/$id"
+
     // Anggota 4 — Edukasi & Tips Daur Ulang.
     val educationHub = "education_hub"
     val articleList = "article_list"
