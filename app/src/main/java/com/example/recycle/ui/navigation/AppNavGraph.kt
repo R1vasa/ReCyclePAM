@@ -147,6 +147,9 @@ fun AppNavGraph(
                     onNavigateBack = { navController.popBackStack() },
                     onNavigateToEdit = { id ->
                         navController.navigate(Routes.dropPointEdit(id))
+                    },
+                    onNavigateToCatalogDetail = { id ->
+                        navController.navigate(Routes.catalogDetail(id))
                     }
                 )
             }

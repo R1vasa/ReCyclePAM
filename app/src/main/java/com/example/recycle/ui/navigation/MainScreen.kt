@@ -6,7 +6,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.background
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LocationOn
@@ -17,6 +20,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -183,7 +187,18 @@ private fun MainScreenContent(
     Scaffold(
         bottomBar = {
             if (showBottomBar && !isViewingEducation) {
-                NavigationBar(containerColor = Color.White) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color.White)
+                        .navigationBarsPadding()
+                ) {
+                    NavigationBar(
+                        modifier = Modifier.height(Dimens.BottomNavHeight),
+                        windowInsets = WindowInsets(0.dp),
+                        containerColor = Color.White,
+                        tonalElevation = 0.dp
+                    ) {
                     val navColors = NavigationBarItemDefaults.colors(
                         selectedIconColor = Primary800,
                         selectedTextColor = Primary800,
@@ -239,6 +254,7 @@ private fun MainScreenContent(
                         label = { Text("Profil") },
                         colors = navColors
                     )
+                    }
                 }
             }
         }

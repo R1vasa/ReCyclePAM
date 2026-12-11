@@ -53,9 +53,11 @@ import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -74,11 +76,18 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.recycle.core.data.model.DropPoint
+import com.example.recycle.core.data.model.WasteCategory
+import com.example.recycle.core.data.model.WasteGroup
 import com.example.recycle.core.data.remote.SupabaseProvider
+import com.example.recycle.core.util.UiState
+import com.example.recycle.feature.catalog.CatalogViewModel
+import com.example.recycle.feature.catalog.components.formatRupiah
 import com.example.recycle.feature.droppoint.components.OpenStatus
 import com.example.recycle.ui.theme.BackgroundLight
 import com.example.recycle.ui.theme.Dimens
@@ -89,11 +98,6 @@ import androidx.core.net.toUri
 
 // Pemilik: Anggota 2
 // Detail + tombol Maps & Telepon.
-
-data class SampahItem(
-    val nama: String,
-    val harga: String
-)
 
 @Composable
 fun DropPointDetailScreen(
@@ -106,15 +110,20 @@ fun DropPointDetailScreen(
             DropPointRepository(SupabaseProvider.dropPointService)
         )
     ),
-    onDropPointClick: (DropPoint) -> Unit = {}
+    onDropPointClick: (DropPoint) -> Unit = {},
+    onNavigateToCatalogDetail: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val catalogViewModel: CatalogViewModel = viewModel(factory = CatalogViewModel.Factory)
+    val catalogState by catalogViewModel.categoriesState.collectAsStateWithLifecycle()
+    LaunchedEffect(catalogViewModel) { catalogViewModel.loadCategories() }
     // Pencocokan UUID (String) dari daftarLokasi di ViewModel
-    val selectedDropPoint = viewModel.daftarLokasi.find { it.id == dropPointId }
+    val selectedDropPoint = uiState.daftarLokasi.find { it.id == dropPointId }
 
         when {
             // Kasus A: Sedang loading dari Supabase
-            viewModel.isLoading -> {
+            uiState.isLoading -> {
                 Box(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
@@ -140,6 +149,12 @@ fun DropPointDetailScreen(
 
             // Kasus C: Data ada! Teruskan objeknya ke Content
             else -> {
+                val acceptedGroups = selectedDropPoint.acceptedWaste
+                    .split(",")
+                    .map { it.trim() }
+                    .filter { it.isNotBlank() }
+                    .map { WasteGroup.fromLabel(it) }
+                    .toSet()
                 var showDeleteDialog by remember { mutableStateOf(false) }
 
                 if (showDeleteDialog) {
@@ -209,7 +224,14 @@ fun DropPointDetailScreen(
                         }
                         context.startActivity(Intent.createChooser(sendIntent, "Bagikan Informasi Lokasi"))
                     },
-                    onSampahItemClick = {},
+                    daftarSampah = (catalogState as? UiState.Success)?.data.orEmpty()
+                        .filter { category -> category.group in acceptedGroups },
+                    isLoadingSampah = catalogState is UiState.Loading || catalogState is UiState.Idle,
+                    errorSampah = (catalogState as? UiState.Error)?.message,
+                    onRetrySampah = catalogViewModel::loadCategories,
+                    onCatalogItemClick = { category ->
+                        category.id?.let(onNavigateToCatalogDetail)
+                    },
                     onPetunjukArahClick = {
                         val lat = selectedDropPoint.latitude
                         val lng = selectedDropPoint.longitude
@@ -249,18 +271,15 @@ fun DropPointDetailContent(
     onTeleponClick: () -> Unit = {},
     onPetunjukArahClick: () -> Unit = {},
     onShareClick: () -> Unit = {},
-    onSampahItemClick: (SampahItem) -> Unit = {},
+    daftarSampah: List<WasteCategory> = emptyList(),
+    isLoadingSampah: Boolean = false,
+    errorSampah: String? = null,
+    onRetrySampah: () -> Unit = {},
+    onCatalogItemClick: (WasteCategory) -> Unit = {},
     isOpen: Boolean,
     dropPoint: DropPoint,
     isPengelola: Boolean = false
 ) {
-
-    val daftarSampah = listOf(
-        SampahItem("Botol PET Bening", "Rp 4.500/kg"),
-        SampahItem("Gelas Plastik PP", "Rp 3.000/kg"),
-        SampahItem("Kardus", "Rp 2.000/kg"),
-        SampahItem("Koran & HVS", "Rp 2.500/kg")
-    )
 
     Scaffold(
         topBar = {
@@ -392,11 +411,15 @@ fun DropPointDetailContent(
                 JamOperasionalCard(operatingHours = dropPoint.operatingHours)
             }
 
-            // 6. Kartu Sampah yang Diterima & Daftar Harga
+            // 6. Kategori sampah yang diterima dari data DropPoint.
             item {
                 SampahDiterimaCard(
+                    acceptedWaste = dropPoint.acceptedWaste,
                     daftarSampah = daftarSampah,
-                    onItemClick = onSampahItemClick
+                    isLoading = isLoadingSampah,
+                    errorMessage = errorSampah,
+                    onRetry = onRetrySampah,
+                    onItemClick = onCatalogItemClick
                 )
             }
 
@@ -457,9 +480,19 @@ private fun JamOperasionalCard(operatingHours: String) {
 
 @Composable
 private fun SampahDiterimaCard(
-    daftarSampah: List<SampahItem>,
-    onItemClick: (SampahItem) -> Unit
+    acceptedWaste: String,
+    daftarSampah: List<WasteCategory>,
+    isLoading: Boolean,
+    errorMessage: String?,
+    onRetry: () -> Unit,
+    onItemClick: (WasteCategory) -> Unit
 ) {
+    val kategoriDiterima = acceptedWaste
+        .split(",")
+        .map { it.trim() }
+        .filter { it.isNotBlank() }
+        .distinctBy { it.lowercase() }
+
     OutlinedCard(
         modifier = Modifier.fillMaxWidth(),
         border = BorderStroke(1.dp, color = OutlineLight)
@@ -475,59 +508,126 @@ private fun SampahDiterimaCard(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Badge Kategori Sampah
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                KategoriBadge(icon = Icons.Outlined.LocalDrink, label = "Plastik")
-                KategoriBadge(icon = Icons.Outlined.Description, label = "Kertas")
-                KategoriBadge(icon = Icons.Outlined.Hardware, label = "Logam")
-                KategoriBadge(icon = Icons.Outlined.WineBar, label = "Kaca")
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-            HorizontalDivider(color = OutlineLight, thickness = 0.8.dp)
-
-            // Daftar Harga Sampah
-            daftarSampah.forEachIndexed { index, item ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onItemClick(item) }
-                        .padding(vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = item.nama,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = item.harga,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
-                        )
+            if (kategoriDiterima.isEmpty()) {
+                Text(
+                    text = "Jenis sampah yang diterima belum dicantumkan.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    kategoriDiterima.chunked(2).forEach { rowCategories ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            rowCategories.forEach { kategori ->
+                                KategoriBadge(
+                                    icon = iconUntukKategori(kategori),
+                                    label = kategori
+                                )
+                            }
+                        }
                     }
                 }
 
-                if (index < daftarSampah.lastIndex) {
-                    HorizontalDivider(color = OutlineLight, thickness = 0.8.dp)
+                Spacer(modifier = Modifier.height(12.dp))
+                HorizontalDivider(color = OutlineLight, thickness = 0.8.dp)
+
+                when {
+                    isLoading -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 20.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(24.dp),
+                                color = Primary800,
+                                strokeWidth = 2.dp
+                            )
+                        }
+                    }
+
+                    errorMessage != null -> {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Harga katalog gagal dimuat.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                            TextButton(onClick = onRetry) { Text("Coba lagi") }
+                        }
+                    }
+
+                    daftarSampah.isEmpty() -> {
+                        Text(
+                            text = "Belum ada harga untuk jenis sampah ini.",
+                            modifier = Modifier.padding(top = 12.dp),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    else -> {
+                        daftarSampah.forEachIndexed { index, item ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onItemClick(item) }
+                                    .padding(vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = item.categoryName,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = 8.dp),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = "${formatRupiah(item.pricePerUnit.toLong())}/${item.unit}",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                        contentDescription = "Lihat ${item.categoryName}",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+
+                            if (index < daftarSampah.lastIndex) {
+                                HorizontalDivider(color = OutlineLight, thickness = 0.8.dp)
+                            }
+                        }
+                    }
                 }
             }
         }
     }
+}
+
+private fun iconUntukKategori(kategori: String): ImageVector = when (WasteGroup.fromLabel(kategori)) {
+    WasteGroup.PLASTIK -> Icons.Outlined.LocalDrink
+    WasteGroup.KERTAS -> Icons.Outlined.Description
+    WasteGroup.LOGAM -> Icons.Outlined.Hardware
+    WasteGroup.KACA -> Icons.Outlined.WineBar
+    else -> Icons.Rounded.Recycling
 }
 
 @Composable

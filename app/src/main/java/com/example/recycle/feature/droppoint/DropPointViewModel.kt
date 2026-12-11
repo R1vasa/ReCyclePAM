@@ -1,126 +1,111 @@
 package com.example.recycle.feature.droppoint
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.recycle.core.data.model.DropPoint
-import com.example.recycle.core.util.distanceInKilometers
 import com.example.recycle.core.util.UiState
-import com.example.recycle.feature.droppoint.DropPointRepository
+import com.example.recycle.core.util.distanceInKilometers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.Calendar
 import java.util.Locale
+
+data class DropPointUiState(
+    val daftarLokasi: List<DropPoint> = emptyList(),
+    val searchQuery: String = "",
+    val selectedCategory: String = "",
+    val userLatitude: Double? = null,
+    val userLongitude: Double? = null,
+    val hasAttemptedLocationPermission: Boolean = false,
+    val saveState: UiState<DropPoint> = UiState.Idle,
+    val isLoading: Boolean = false,
+    val errorMessage: String? = null
+)
 
 class DropPointViewModel(
     private val repository: DropPointRepository
 ) : ViewModel() {
 
-    // Menyimpan data asli dari API/Repository
     private var semuaLokasi: List<DropPoint> = emptyList()
 
-    // State daftar lokasi yang ditampilkan ke UI
-    var daftarLokasi by mutableStateOf<List<DropPoint>>(emptyList())
-        private set
-
-    // State pencarian & kategori filter
-    var searchQuery by mutableStateOf("")
-        private set
-
-    var selectedCategory by mutableStateOf("")
-        private set
-
-    // Koordinat lokasi pengguna saat ini (bisa diupdate dari GPS/FusedLocationProvider)
-    var userLatitude by mutableStateOf<Double?>(null)
-        private set
-    var userLongitude by mutableStateOf<Double?>(null)
-        private set
-
-    var hasAttemptedLocationPermission by mutableStateOf(false)
-        private set
-
-    var saveState by mutableStateOf<UiState<DropPoint>>(UiState.Idle)
-        private set
-
-    // State Loading & Error
-    var isLoading by mutableStateOf(false)
-        private set
-
-    var errorMessage by mutableStateOf<String?>(null)
-        private set
+    private val _uiState = MutableStateFlow(DropPointUiState())
+    val uiState: StateFlow<DropPointUiState> = _uiState.asStateFlow()
 
     init {
         fetchDaftarLokasi()
     }
 
     fun fetchDaftarLokasi() {
-        viewModelScope.launch {
-            isLoading = true
-            errorMessage = null
+        viewModelScope.launch { muatDaftarLokasi() }
+    }
 
+    private suspend fun muatDaftarLokasi() {
+        _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+        try {
             repository.getDaftarLokasi()
                 .onSuccess { data ->
                     semuaLokasi = data
-                    terapkanFilterDanUrutkan()
+                    perbaruiDaftarLokasi()
                 }
                 .onFailure { exception ->
-                    errorMessage = exception.message ?: "Gagal memuat data lokasi"
+                    _uiState.update {
+                        it.copy(errorMessage = exception.message ?: "Gagal memuat data lokasi")
+                    }
                 }
-
-            isLoading = false
+        } finally {
+            _uiState.update { it.copy(isLoading = false) }
         }
     }
 
-    // Panggil fungsi ini jika berhasil mendapatkan lokasi GPS user
     fun updateUserLocation(lat: Double, lng: Double) {
-        userLatitude = lat
-        userLongitude = lng
-        terapkanFilterDanUrutkan()
+        _uiState.update { it.copy(userLatitude = lat, userLongitude = lng) }
+        perbaruiDaftarLokasi()
     }
 
     fun clearUserLocation() {
-        userLatitude = null
-        userLongitude = null
-        terapkanFilterDanUrutkan()
+        _uiState.update { it.copy(userLatitude = null, userLongitude = null) }
+        perbaruiDaftarLokasi()
     }
 
     fun markLocationPermissionAttempted() {
-        hasAttemptedLocationPermission = true
+        _uiState.update { it.copy(hasAttemptedLocationPermission = true) }
     }
 
     fun onSearchQueryChange(query: String) {
-        searchQuery = query
-        terapkanFilterDanUrutkan()
+        _uiState.update { it.copy(searchQuery = query) }
+        perbaruiDaftarLokasi()
     }
 
     fun onCategorySelected(category: String) {
-        selectedCategory = if (selectedCategory == category) "" else category
-        terapkanFilterDanUrutkan()
+        _uiState.update {
+            it.copy(selectedCategory = if (it.selectedCategory == category) "" else category)
+        }
+        perbaruiDaftarLokasi()
     }
 
-    private fun terapkanFilterDanUrutkan() {
+    private fun perbaruiDaftarLokasi() {
+        val state = _uiState.value
         val filtered = semuaLokasi.filter { dropPoint ->
-            // 1. Filter berdasarkan nama atau alamat
-            val cocokPencarian = searchQuery.isBlank() ||
-                    dropPoint.name.contains(searchQuery, ignoreCase = true) ||
-                    dropPoint.address.contains(searchQuery, ignoreCase = true)
+            val cocokPencarian = state.searchQuery.isBlank() ||
+                dropPoint.name.contains(state.searchQuery, ignoreCase = true) ||
+                dropPoint.address.contains(state.searchQuery, ignoreCase = true)
 
-            // 2. Filter berdasarkan chip kategori
-            val cocokKategori = when (selectedCategory) {
+            val cocokKategori = when (state.selectedCategory) {
                 "" -> true
                 "Buka sekarang" -> isSedangBuka(dropPoint.operatingHours)
-                else -> dropPoint.acceptedWaste.contains(selectedCategory, ignoreCase = true)
+                else -> dropPoint.acceptedWaste.contains(state.selectedCategory, ignoreCase = true)
             }
-
             cocokPencarian && cocokKategori
         }
 
-        // 3. Urutkan berdasarkan jarak terdekat jika koordinat user tersedia
-        daftarLokasi = if (userLatitude != null && userLongitude != null) {
+        val sorted = if (state.userLatitude != null && state.userLongitude != null) {
             filtered.sortedWith(
                 compareBy<DropPoint> { hitungJarakKm(it) ?: Double.POSITIVE_INFINITY }
                     .thenBy { it.name.lowercase(Locale.ROOT) }
@@ -128,99 +113,95 @@ class DropPointViewModel(
         } else {
             filtered.sortedBy { it.name.lowercase(Locale.ROOT) }
         }
+        _uiState.update { it.copy(daftarLokasi = sorted) }
     }
 
-    // Fungsi pembantu untuk menghitung jarak (dalam km) antara user & drop point
     fun hitungJarakKm(dropPoint: DropPoint): Double? {
-        val uLat = userLatitude ?: return null
-        val uLng = userLongitude ?: return null
+        val state = _uiState.value
+        val uLat = state.userLatitude ?: return null
+        val uLng = state.userLongitude ?: return null
         val dLat = dropPoint.latitude ?: return null
         val dLng = dropPoint.longitude ?: return null
-
         return distanceInKilometers(uLat, uLng, dLat, dLng)
     }
 
-    // Fungsi pembantu sederhana untuk mengecek jam operasional (format misal: "08.00–15.00" atau "08:00-17:00")
     fun isSedangBuka(operatingHours: String): Boolean {
-        return try {
-            // Mengekstrak jam & menit (misal dari "08.00–15.00" atau "08:00 - 17:00")
-            val regex = Regex("""(\d{2})[.:](\d{2})\s*[-–]\s*(\d{2})[.:](\d{2})""")
-            val match = regex.find(operatingHours) ?: return false
-
-            val jamBuka = match.groupValues[1].toInt()
-            val menitBuka = match.groupValues[2].toInt()
-            val jamTutup = match.groupValues[3].toInt()
-            val menitTutup = match.groupValues[4].toInt()
-
-            // Konversi waktu ke total menit sejak pukul 00:00 agar mudah dibandingkan
-            val totalMenitBuka = jamBuka * 60 + menitBuka
-            val totalMenitTutup = jamTutup * 60 + menitTutup
-
-            val sekarang = Calendar.getInstance()
-            val totalMenitSekarang = sekarang.get(Calendar.HOUR_OF_DAY) * 60 + sekarang.get(Calendar.MINUTE)
-
-            totalMenitSekarang in totalMenitBuka until totalMenitTutup
-        } catch (e: Exception) {
-            false
+        val match = Regex("""(\d{2})[.:](\d{2})\s*[-–]\s*(\d{2})[.:](\d{2})""")
+            .find(operatingHours) ?: return false
+        val values = match.groupValues.drop(1).map { it.toIntOrNull() ?: return false }
+        val (jamBuka, menitBuka, jamTutup, menitTutup) = values
+        if (jamBuka !in 0..23 || jamTutup !in 0..24 || menitBuka !in 0..59 || menitTutup !in 0..59) {
+            return false
         }
+
+        val buka = jamBuka * 60 + menitBuka
+        val tutup = jamTutup * 60 + menitTutup
+        val sekarang = Calendar.getInstance()
+        val menitSekarang = sekarang.get(Calendar.HOUR_OF_DAY) * 60 + sekarang.get(Calendar.MINUTE)
+        return menitSekarang in buka until tutup
     }
 
     fun resetSaveState() {
-        saveState = UiState.Idle
+        _uiState.update { it.copy(saveState = UiState.Idle) }
     }
 
     fun tambahLokasi(dropPoint: DropPoint) {
-        viewModelScope.launch {
-            saveState = UiState.Loading
-
-            repository.addDaftarLokasi(dropPoint)
-                .onSuccess { newLocation ->
-                    saveState = UiState.Success(newLocation)
-                    // Refresh daftar lokasi agar item baru langsung muncul di list
-                    fetchDaftarLokasi()
-                }
-                .onFailure { exception ->
-                    saveState = UiState.Error(exception.message ?: "Terjadi kesalahan")
-                }
-        }
+        simpanLokasi { repository.addDaftarLokasi(dropPoint) }
     }
 
     fun updateLokasi(id: String, dropPoint: DropPoint) {
+        simpanLokasi { repository.updateLokasi(id, dropPoint) }
+    }
+
+    private fun simpanLokasi(save: suspend () -> Result<DropPoint>) {
+        if (_uiState.value.saveState is UiState.Loading) return
         viewModelScope.launch {
-            saveState = UiState.Loading
-            repository.updateLokasi(id, dropPoint)
-                .onSuccess { updated ->
-                    saveState = UiState.Success(updated)
-                    fetchDaftarLokasi() // Refresh data list
+            _uiState.update { it.copy(saveState = UiState.Loading) }
+            try {
+                save()
+                    .onSuccess { saved ->
+                        _uiState.update { it.copy(saveState = UiState.Success(saved)) }
+                        muatDaftarLokasi()
+                    }
+                    .onFailure { exception ->
+                        _uiState.update {
+                            it.copy(saveState = UiState.Error(exception.message ?: "Gagal menyimpan lokasi"))
+                        }
+                    }
+            } catch (exception: CancellationException) {
+                throw exception
+            } catch (exception: Exception) {
+                _uiState.update {
+                    it.copy(saveState = UiState.Error(exception.message ?: "Gagal menyimpan lokasi"))
                 }
-                .onFailure { exception ->
-                    saveState = UiState.Error(exception.message ?: "Gagal update lokasi")
-                }
+            }
         }
     }
 
     fun hapusLokasi(id: String, onSuccess: () -> Unit) {
         viewModelScope.launch {
-            isLoading = true
-            repository.deleteLokasi(id)
-                .onSuccess {
-                    fetchDaftarLokasi() // Refresh list setelah dihapus
-                    isLoading = false
-                    onSuccess()
-                }
-                .onFailure { exception ->
-                    isLoading = false
-                    errorMessage = exception.message ?: "Gagal menghapus lokasi"
-                }
+            _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+            try {
+                repository.deleteLokasi(id)
+                    .onSuccess {
+                        muatDaftarLokasi()
+                        onSuccess()
+                    }
+                    .onFailure { exception ->
+                        _uiState.update {
+                            it.copy(errorMessage = exception.message ?: "Gagal menghapus lokasi")
+                        }
+                    }
+            } finally {
+                _uiState.update { it.copy(isLoading = false) }
+            }
         }
     }
 
     companion object {
         fun provideFactory(repository: DropPointRepository): ViewModelProvider.Factory =
             viewModelFactory {
-                initializer {
-                    DropPointViewModel(repository)
-                }
+                initializer { DropPointViewModel(repository) }
             }
     }
 }

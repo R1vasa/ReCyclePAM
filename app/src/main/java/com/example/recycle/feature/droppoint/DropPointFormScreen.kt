@@ -80,6 +80,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.recycle.core.data.model.DropPoint
 import com.example.recycle.core.data.remote.SupabaseProvider
 import com.example.recycle.core.util.UiState
@@ -92,6 +93,7 @@ import com.example.recycle.ui.theme.ReCycleTheme
 import com.example.recycle.ui.theme.TextPrimary
 import com.example.recycle.ui.theme.TextSecondary
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
 
 // Pemilik: Anggota 2
 // Form tambah/edit lokasi (Pengelola).
@@ -124,7 +126,8 @@ fun DropPointFormScreen(
         )
     )
 ){
-    val saveState = viewModel.saveState
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val saveState = uiState.saveState
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
     var locationCoordinates by remember { mutableStateOf<Pair<Double, Double>?>(null) }
@@ -146,6 +149,8 @@ fun DropPointFormScreen(
                 }
             } catch (_: SecurityException) {
                 locationMessage = "Izin lokasi diperlukan untuk mengambil koordinat."
+            } catch (exception: CancellationException) {
+                throw exception
             } catch (_: Exception) {
                 locationMessage = "Tidak dapat mengambil lokasi. Isi koordinat secara manual."
             } finally {
@@ -172,9 +177,9 @@ fun DropPointFormScreen(
     }
 
     // Ambil data lama jika dalam mode edit
-    val existingDropPoint = remember(dropPointId, viewModel.daftarLokasi) {
+    val existingDropPoint = remember(dropPointId, uiState.daftarLokasi) {
         if (dropPointId != null) {
-            viewModel.daftarLokasi.find { it.id == dropPointId }
+            uiState.daftarLokasi.find { it.id == dropPointId }
         } else null
     }
 
