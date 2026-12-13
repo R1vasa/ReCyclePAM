@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -101,7 +102,7 @@ import androidx.core.net.toUri
 
 @Composable
 fun DropPointDetailScreen(
-    dropPointId: String = "", // Tipe String karena UUID dari Supabase
+    dropPointId: String = "",
     onNavigateBack: () -> Unit = {},
     isPengelola: Boolean = false,
     onNavigateToEdit: (String) -> Unit = {},
@@ -235,8 +236,6 @@ fun DropPointDetailScreen(
                     onPetunjukArahClick = {
                         val lat = selectedDropPoint.latitude
                         val lng = selectedDropPoint.longitude
-                        // Jika ada koordinat lat/lng, buka titik pin koordinatnya.
-                        // Jika koordinat kosong/null, fallback mencari berdasarkan nama & alamat.
                         val mapUri = if (lat != null && lng != null) {
                             "geo:$lat,$lng?q=${Uri.encode(selectedDropPoint.name)}".toUri()
                         } else {
@@ -699,6 +698,7 @@ private fun BottomActionBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .navigationBarsPadding()
                     .padding(horizontal = Dimens.Space5, vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -708,7 +708,7 @@ private fun BottomActionBar(
                     border = BorderStroke(1.dp, OutlineLight),
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp)
+                        .height(Dimens.ButtonLargeHeight)
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Phone,
@@ -730,7 +730,7 @@ private fun BottomActionBar(
                     colors = ButtonDefaults.buttonColors(containerColor = Primary800),
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp)
+                        .height(Dimens.ButtonLargeHeight)
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Directions,

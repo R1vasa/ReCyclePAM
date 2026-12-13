@@ -12,6 +12,7 @@ object Dimens {
     val Space8 = 32.dp  // Pemisah kelompok besar
 
     val ButtonHeight = 50.dp
+    val ButtonLargeHeight = 52.dp
     val TextFieldHeight = 56.dp
     val BottomNavHeight = 72.dp
 }

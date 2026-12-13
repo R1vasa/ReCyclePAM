@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -338,6 +339,7 @@ fun DropPointFormContent(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .navigationBarsPadding()
                             .padding(horizontal = Dimens.Space5, vertical = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
@@ -347,7 +349,7 @@ fun DropPointFormContent(
                             border = BorderStroke(1.dp, OutlineLight),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(48.dp)
+                                .height(Dimens.ButtonLargeHeight)
                         ) {
                             Text(
                                 text = "Batal",
@@ -404,7 +406,7 @@ fun DropPointFormContent(
                             colors = ButtonDefaults.buttonColors(containerColor = Primary800),
                             modifier = Modifier
                                 .weight(1f)
-                                .height(48.dp)
+                                .height(Dimens.ButtonLargeHeight)
                         ) {
                             if (isLoading) {
                                 CircularProgressIndicator(

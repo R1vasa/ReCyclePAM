@@ -72,6 +72,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.recycle.ui.theme.Dimens
 import androidx.compose.ui.unit.sp
 import coil.compose.SubcomposeAsyncImage
 
@@ -154,7 +155,7 @@ fun RcButton(
     horizontalPadding: Dp = 24.dp,
 ) {
     val height: Dp = when {
-        large -> 52.dp
+        large -> Dimens.ButtonLargeHeight
         small -> 40.dp
         else -> 48.dp
     }
